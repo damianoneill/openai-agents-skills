@@ -67,8 +67,32 @@ _log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+def _user_message_text(content: Any) -> str:
+    """Return a user message's text: the string itself, or its text parts.
+
+    Text parts are ``input_text``, or ``text`` in the Chat Completions shape that the
+    SDK's Chat Completions models also accept. Parts are joined with spaces. Image and
+    file parts carry no text and are ignored.
+    """
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return " ".join(
+        part["text"]
+        for part in content
+        if isinstance(part, dict)
+        and part.get("type") in ("input_text", "text")
+        and isinstance(part.get("text"), str)
+    )
+
+
 def _extract_routing_context(input_items: list[Any], turns: int | None = 1) -> str:
     """Return the last *turns* user messages joined by ``' | '``, newest last.
+
+    Every user message counts towards *turns*, whether its content is a string or
+    a list of content parts. A message without text, such as an image alone,
+    counts but adds nothing to the string.
 
     Args:
         input_items: The LLM input items list from ``on_llm_start``.
@@ -78,17 +102,16 @@ def _extract_routing_context(input_items: list[Any], turns: int | None = 1) -> s
             will be less effective).
 
     Returns:
-        A single routing context string, or ``""`` if no user messages are found.
+        A single routing context string, or ``""`` if none of those messages has text.
     """
-    user_texts = [
-        item["content"]
-        for item in input_items
-        if isinstance(item, dict)
-        and item.get("role") == "user"
-        and isinstance(item.get("content"), str)
-    ]
-    recent = user_texts[-turns:] if turns is not None else user_texts
-    return " | ".join(recent)
+    # One entry per user message, "" when it has no text, so each one counts towards turns.
+    texts: list[str] = []
+    for item in input_items:
+        if isinstance(item, dict) and item.get("role") == "user":
+            texts.append(_user_message_text(item.get("content")))
+    if turns is not None:
+        texts = texts[-turns:]
+    return " | ".join(text for text in texts if text)
 
 
 def _deduplicate(skills: list[Skill]) -> list[Skill]:

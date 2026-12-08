@@ -290,6 +290,16 @@ class TestMultiTurnInjection:
 # _extract_routing_context
 # ---------------------------------------------------------------------------
 
+IMAGE = {"type": "input_image", "image_url": "https://example.com/error.png"}
+
+
+def _user(content: Any) -> dict[str, Any]:
+    return {"role": "user", "content": content}
+
+
+def _input_text(text: str) -> dict[str, str]:
+    return {"type": "input_text", "text": text}
+
 
 class TestExtractRoutingContext:
     def test_single_user_message_returns_that_message(self) -> None:
@@ -357,15 +367,53 @@ class TestExtractRoutingContext:
 
         assert result == "newest"
 
-    def test_non_string_content_items_are_skipped(self) -> None:
-        items = [
-            {"role": "user", "content": ["complex", "content"]},
-            {"role": "user", "content": "plain string"},
-        ]
+    @pytest.mark.parametrize(
+        ("items", "turns", "expected"),
+        [
+            pytest.param(
+                [_user([_input_text("What does this mean?"), IMAGE, _input_text("From leaf1.")])],
+                1,
+                "What does this mean? From leaf1.",
+                id="text_parts_joined_and_image_ignored",
+            ),
+            pytest.param(
+                [_user([{"type": "text", "text": "10.20.1.15"}])],
+                1,
+                "10.20.1.15",
+                id="chat_completions_text_part",
+            ),
+            pytest.param(
+                [_user("Clients have no IP"), _user([_input_text("Show BGP neighbors")])],
+                1,
+                "Show BGP neighbors",
+                id="latest_message_in_parts_wins_over_older_string",
+            ),
+            pytest.param(
+                [_user("Clients have no IP"), _user([IMAGE])],
+                1,
+                "",
+                id="message_without_text_still_counts",
+            ),
+            pytest.param(
+                [_user("Clients have no IP"), _user([IMAGE])],
+                2,
+                "Clients have no IP",
+                id="message_without_text_adds_no_separator",
+            ),
+            pytest.param(
+                [_user([_input_text("Clients have no IP")]), _user("10.20.1.15")],
+                2,
+                "Clients have no IP | 10.20.1.15",
+                id="history_in_parts_fills_the_window",
+            ),
+        ],
+    )
+    def test_reads_text_from_content_parts(
+        self, items: list[Any], turns: int, expected: str
+    ) -> None:
+        result = _extract_routing_context(items, turns=turns)
 
-        result = _extract_routing_context(items, turns=None)
-
-        assert result == "plain string"
+        assert result == expected
 
     def test_non_dict_items_are_skipped(self) -> None:
         items: list[Any] = [
