@@ -12,7 +12,7 @@ from agents.tracing import trace
 from conftest import SpanCollector
 
 from openai_agents_skills import BaseSkillRouter, LLMSkillRouter, Skill, SkillRouter
-from openai_agents_skills.router import _extract_json
+from openai_agents_skills.router import _LATEST_MESSAGE_RULE, _extract_json
 
 # ---------------------------------------------------------------------------
 # Test helpers
@@ -204,6 +204,37 @@ class TestLLMSkillRouterNonRoutableExclusion:
         call_kwargs = mock_get_response.call_args
         prompt_content: str = call_kwargs.kwargs["input"]
         assert "Does topic A things" in prompt_content
+
+
+# ---------------------------------------------------------------------------
+# select — several user messages
+# ---------------------------------------------------------------------------
+
+
+async def _messages_part(message: str) -> str:
+    """Route *message* and return the prompt part between the instructions and the skill list."""
+    mock_model, mock_get_response = _make_mock_model('{"selected": []}')
+    await LLMSkillRouter(model=mock_model).select(message, [_RoutableSkill()])
+    prompt: str = mock_get_response.call_args.kwargs["input"]
+    return prompt.split("\n\n")[1]
+
+
+class TestLLMSkillRouterSeveralUserMessages:
+    async def test_select_single_message_keeps_user_message_line(self) -> None:
+        part = await _messages_part("user message 1")
+
+        assert part == "User message: user message 1"
+
+    async def test_select_several_messages_add_the_rule(self) -> None:
+        block = (
+            "Earlier user messages, oldest first (context only):\n"
+            "- user message 1\n"
+            "Latest user message: user message 2"
+        )
+
+        part = await _messages_part(block)
+
+        assert part == f"{block}\n{_LATEST_MESSAGE_RULE}"
 
 
 # ---------------------------------------------------------------------------

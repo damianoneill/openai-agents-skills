@@ -57,6 +57,7 @@ from ._state import RunState, _get_run_state, _release_run_state_with
 from ._tracing import _TRIGGERED_SPAN_NAME, _custom_span, _record_triggered
 from .loader import FileSkill
 from .registry import SkillRegistry
+from .router import _EARLIER_MESSAGES_HEADER, _LATEST_MESSAGE_LABEL
 from .skills import Skill
 
 _log = logging.getLogger(__name__)
@@ -88,11 +89,18 @@ def _user_message_text(content: Any) -> str:
 
 
 def _extract_routing_context(input_items: list[Any], turns: int | None = 1) -> str:
-    """Return the last *turns* user messages joined by ``' | '``, newest last.
+    """Return the routing text for the last *turns* user messages.
+
+    A single message is returned as it is. Several are returned as a block, oldest first
+    and each on one line, for example::
+
+        Earlier user messages, oldest first (context only):
+        - Book me a flight to Dublin
+        Latest user message: Friday
 
     Every user message counts towards *turns*, whether its content is a string or
     a list of content parts. A message without text, such as an image alone,
-    counts but adds nothing to the string.
+    counts but adds nothing to the routing text.
 
     Args:
         input_items: The LLM input items list from ``on_llm_start``.
@@ -102,7 +110,7 @@ def _extract_routing_context(input_items: list[Any], turns: int | None = 1) -> s
             will be less effective).
 
     Returns:
-        A single routing context string, or ``""`` if none of those messages has text.
+        The routing text, or ``""`` if none of those messages has text.
     """
     # One entry per user message, "" when it has no text, so each one counts towards turns.
     texts: list[str] = []
@@ -111,7 +119,19 @@ def _extract_routing_context(input_items: list[Any], turns: int | None = 1) -> s
             texts.append(_user_message_text(item.get("content")))
     if turns is not None:
         texts = texts[-turns:]
-    return " | ".join(text for text in texts if text)
+    texts = [text for text in texts if text]
+    if not texts:
+        return ""
+    if len(texts) == 1:
+        return texts[0]
+    # One line per message, so a line break inside a message can't look like a new entry.
+    texts = [" ".join(text.split()) for text in texts]
+    *earlier, latest = texts
+    lines = [_EARLIER_MESSAGES_HEADER]
+    for text in earlier:
+        lines.append(f"- {text}")
+    lines.append(f"{_LATEST_MESSAGE_LABEL} {latest}")
+    return "\n".join(lines)
 
 
 def _deduplicate(skills: list[Skill]) -> list[Skill]:
@@ -571,7 +591,7 @@ class SkillHooks(AgentHooks, _SkillInjectionMixin):
             and registry skills win on name conflicts.
         registry: Optional :class:`~openai_agents_skills.registry.SkillRegistry`.
             Enables manifest injection and dynamic per-message routing.
-        routing_context_turns: Number of recent user messages to concatenate into
+        routing_context_turns: Number of recent user messages to include in
             the routing context string.  Unlike the SDK's ``max_turns``, it counts
             user messages, not model calls.  ``1`` (default) routes on the latest
             message only.  Pass ``None`` to include all user messages.

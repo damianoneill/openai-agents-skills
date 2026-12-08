@@ -22,8 +22,19 @@ _ROUTER_PROMPT_TEMPLATE = (
     'Return JSON: {{"selected": ["skill_name", ...]}}.\n'
     "Only select skills clearly relevant to the message. "
     'Return {{"selected": []}} if none apply.\n\n'
-    "User message: {message}\n\n"
+    "{messages}\n\n"
     "Available skills:\n{manifest}"
+)
+
+# Routing text that holds several user messages (built by SkillHooks) starts with this header.
+_EARLIER_MESSAGES_HEADER = "Earlier user messages, oldest first (context only):"
+# Used by SkillHooks to mark the latest message. The router does not read it.
+_LATEST_MESSAGE_LABEL = "Latest user message:"
+# Added after routing text that holds several user messages, never after a single one.
+_LATEST_MESSAGE_RULE = (
+    "Select skills for the latest user message. Use the earlier messages only if the latest "
+    "message is a short reply that cannot be understood on its own, such as an IP address, "
+    "a name or a choice."
 )
 
 
@@ -91,7 +102,9 @@ class SkillRouter(Protocol):
         """Return names of skills to activate for this message.
 
         Args:
-            message: The routing context string (user message or multi-turn summary).
+            message: The routing context string: the latest user message, or a block of
+                several that starts with ``Earlier user messages, oldest first (context
+                only):``, lists one message per line and ends with ``Latest user message:``.
             skills: Candidate skills — typically only those with
                 ``always_on=False`` are passed.
             always_on: Names of always-on skills injected this turn, forwarded
@@ -161,7 +174,8 @@ class BaseSkillRouter:
         application's trace.
 
         Args:
-            message: The routing context string.
+            message: The routing context string.  When it is a block of several user
+                messages, the prompt adds a rule to route the latest one.
             skills: Candidate skill instances (always-on skills are filtered
                 out of the manifest and cache key).
             always_on: Names of always-on skills injected this turn, recorded on
@@ -212,7 +226,11 @@ class BaseSkillRouter:
                 return []
 
             manifest = "\n".join(f"- {s.name}: {s.description}" for s in routable)
-            prompt = _ROUTER_PROMPT_TEMPLATE.format(message=message, manifest=manifest)
+            if message.startswith(_EARLIER_MESSAGES_HEADER):
+                messages = f"{message}\n{_LATEST_MESSAGE_RULE}"
+            else:
+                messages = f"User message: {message}"
+            prompt = _ROUTER_PROMPT_TEMPLATE.format(messages=messages, manifest=manifest)
 
             try:
                 raw = await self._call_model(prompt)
