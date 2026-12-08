@@ -338,6 +338,19 @@ For dynamic per-turn skill selection, use `SkillRegistry` with `LLMSkillRouter`.
 Skills without `always_on=True` are forwarded to the router, which uses `description`
 to decide relevance. Skills with `always_on=True` inject unconditionally.
 
+The router reads only the latest user message by default. To include earlier ones,
+pass `routing_context_turns` to `SkillHooks` or `RunSkillHooks`. It counts user
+messages, not model calls. The default is `1`, and `None` includes them all. This
+helps when a skill asks the user a question and the answer alone (an IP address, a
+site name) would not select it again.
+
+The router reads the messages as one question, so after the topic changes it can keep
+selecting skills for the old topic until the earlier messages leave the window (with
+`None` they never do). A wider window also means fewer router cache hits, because
+`LLMSkillRouter` caches each decision on the exact text it routed. With server-managed
+conversation state (for example `previous_response_id` or `conversation_id`), earlier
+messages are not in the model input, so a wider window has no effect.
+
 ```python
 from agents import Agent, Runner
 from agents.models.openai_chatcompletions import OpenAIChatCompletionsModel
