@@ -549,7 +549,8 @@ class SkillHooks(AgentHooks, _SkillInjectionMixin):
         registry: Optional :class:`~openai_agents_skills.registry.SkillRegistry`.
             Enables manifest injection and dynamic per-message routing.
         routing_context_turns: Number of recent user messages to concatenate into
-            the routing context string.  ``1`` (default) routes on the latest
+            the routing context string.  Unlike the SDK's ``max_turns``, it counts
+            user messages, not model calls.  ``1`` (default) routes on the latest
             message only.  Pass ``None`` to include all user messages.
         on_skill_error: Callback invoked when ``get_prompt_blocks()`` raises.
             Defaults to logging at ``WARNING`` and continuing.  Pass
@@ -669,6 +670,7 @@ class RunSkillHooks(RunHooks, _SkillInjectionMixin):
         skills: Skill instances to inject unconditionally.
         registry: Optional :class:`~openai_agents_skills.registry.SkillRegistry`.
         routing_context_turns: Number of recent user messages for routing context.
+            Unlike the SDK's ``max_turns``, it counts user messages, not model calls.
         on_skill_error: Callback invoked when ``get_prompt_blocks()`` raises.
         max_manifest_skills: Optional cap on the manifest size.
 
