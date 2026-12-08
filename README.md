@@ -342,7 +342,10 @@ The router reads only the latest user message by default. To include earlier one
 pass `routing_context_turns` to `SkillHooks` or `RunSkillHooks`. It counts user
 messages, not model calls. The default is `1`, and `None` includes them all. This
 helps when a skill asks the user a question and the answer alone (an IP address, a
-site name) would not select it again.
+site name) would not select it again. A message without text, such as an image alone,
+still counts. With the default of `1`, the router has nothing to read for such a
+message, so only skills with `always_on=True` are added. Apps that accept images may
+want `routing_context_turns=2`, so the router also reads the message before the image.
 
 The router reads the messages as one question, so after the topic changes it can keep
 selecting skills for the old topic until the earlier messages leave the window (with
