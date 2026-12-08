@@ -311,14 +311,25 @@ class TestExtractRoutingContext:
 
     def test_multiple_messages_turns_2_returns_last_two(self) -> None:
         items = [
-            {"role": "user", "content": "first"},
-            {"role": "user", "content": "second"},
-            {"role": "user", "content": "third"},
+            {"role": "user", "content": "user message 1"},
+            {"role": "user", "content": "user message 2"},
+            {"role": "user", "content": "user message 3"},
         ]
 
         result = _extract_routing_context(items, turns=2)
 
-        assert result == "second | third"
+        assert result == (
+            "Earlier user messages, oldest first (context only):\n"
+            "- user message 2\n"
+            "Latest user message: user message 3"
+        )
+
+    def test_window_holding_one_message_returns_it_as_is(self) -> None:
+        items = [{"role": "user", "content": "user message 1"}]
+
+        result = _extract_routing_context(items, turns=2)
+
+        assert result == "user message 1"
 
     def test_non_user_items_are_ignored(self) -> None:
         items = [
@@ -333,14 +344,19 @@ class TestExtractRoutingContext:
 
     def test_turns_none_returns_all_user_messages(self) -> None:
         items = [
-            {"role": "user", "content": "one"},
-            {"role": "user", "content": "two"},
-            {"role": "user", "content": "three"},
+            {"role": "user", "content": "user message 1"},
+            {"role": "user", "content": "user message 2"},
+            {"role": "user", "content": "user message 3"},
         ]
 
         result = _extract_routing_context(items, turns=None)
 
-        assert result == "one | two | three"
+        assert result == (
+            "Earlier user messages, oldest first (context only):\n"
+            "- user message 1\n"
+            "- user message 2\n"
+            "Latest user message: user message 3"
+        )
 
     def test_empty_list_returns_empty_string(self) -> None:
         result = _extract_routing_context([])
@@ -398,12 +414,14 @@ class TestExtractRoutingContext:
                 [_user("Clients have no IP"), _user([IMAGE])],
                 2,
                 "Clients have no IP",
-                id="message_without_text_adds_no_separator",
+                id="message_without_text_is_left_out",
             ),
             pytest.param(
-                [_user([_input_text("Clients have no IP")]), _user("10.20.1.15")],
+                [_user([_input_text("user message 1")]), _user("user message 2")],
                 2,
-                "Clients have no IP | 10.20.1.15",
+                "Earlier user messages, oldest first (context only):\n"
+                "- user message 1\n"
+                "Latest user message: user message 2",
                 id="history_in_parts_fills_the_window",
             ),
         ],
@@ -412,6 +430,28 @@ class TestExtractRoutingContext:
         self, items: list[Any], turns: int, expected: str
     ) -> None:
         result = _extract_routing_context(items, turns=turns)
+
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        ("items", "expected"),
+        [
+            pytest.param(
+                [_user("user message 1\nline 2\n  line 3"), _user("user message 2\nline 2")],
+                "Earlier user messages, oldest first (context only):\n"
+                "- user message 1 line 2 line 3\n"
+                "Latest user message: user message 2 line 2",
+                id="several_messages_one_line_each",
+            ),
+            pytest.param(
+                [_user("user message 1\nline 2\n  line 3")],
+                "user message 1\nline 2\n  line 3",
+                id="single_message_untouched",
+            ),
+        ],
+    )
+    def test_multi_line_messages(self, items: list[Any], expected: str) -> None:
+        result = _extract_routing_context(items, turns=2)
 
         assert result == expected
 
@@ -427,24 +467,17 @@ class TestExtractRoutingContext:
 
     def test_turns_larger_than_history_returns_all(self) -> None:
         items = [
-            {"role": "user", "content": "alpha"},
-            {"role": "user", "content": "beta"},
+            {"role": "user", "content": "user message 1"},
+            {"role": "user", "content": "user message 2"},
         ]
 
         result = _extract_routing_context(items, turns=10)
 
-        assert result == "alpha | beta"
-
-    def test_messages_joined_with_pipe_separator(self) -> None:
-        items = [
-            {"role": "user", "content": "msg1"},
-            {"role": "user", "content": "msg2"},
-        ]
-
-        result = _extract_routing_context(items, turns=None)
-
-        assert " | " in result
-        assert result == "msg1 | msg2"
+        assert result == (
+            "Earlier user messages, oldest first (context only):\n"
+            "- user message 1\n"
+            "Latest user message: user message 2"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -651,6 +684,36 @@ class TestSkillHooksWithMockRouter:
         await fire_llm_start(hooks, items)
 
         assert not any(item.get("content") == "rc" for item in items)
+
+
+# ---------------------------------------------------------------------------
+# routing_context_turns through the hooks
+# ---------------------------------------------------------------------------
+
+
+class TestRoutingContextTurns:
+    @pytest.mark.parametrize("hooks_class", [SkillHooks, RunSkillHooks])
+    async def test_routing_context_turns_2_sends_earlier_message_to_router(
+        self, hooks_class: type[SkillHooks] | type[RunSkillHooks]
+    ) -> None:
+        router = MockRouter(names=[])
+        registry = SkillRegistry(router=router)
+        registry.register(SimpleSkill("routed"))
+        hooks = hooks_class(registry=registry, routing_context_turns=2)
+        items: list[Any] = [
+            {"role": "user", "content": "user message 1"},
+            {"role": "assistant", "content": "assistant reply"},
+            {"role": "user", "content": "user message 2"},
+        ]
+
+        await fire_llm_start(hooks, items)
+
+        message = router.calls[0][0]
+        assert message == (
+            "Earlier user messages, oldest first (context only):\n"
+            "- user message 1\n"
+            "Latest user message: user message 2"
+        )
 
 
 # ---------------------------------------------------------------------------

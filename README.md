@@ -347,12 +347,29 @@ still counts. With the default of `1`, the router has nothing to read for such a
 message, so only skills with `always_on=True` are added. Apps that accept images may
 want `routing_context_turns=2`, so the router also reads the message before the image.
 
-The router reads the messages as one question, so after the topic changes it can keep
-selecting skills for the old topic until the earlier messages leave the window (with
-`None` they never do). A wider window also means fewer router cache hits, because
-`LLMSkillRouter` caches each decision on the exact text it routed. With server-managed
-conversation state (for example `previous_response_id` or `conversation_id`), earlier
-messages are not in the model input, so a wider window has no effect.
+With more than one message in the window, the router gets them as a block, oldest
+first and each on one line:
+
+```
+Earlier user messages, oldest first (context only):
+- What's the weather in Paris this weekend?
+- Book me a flight to Dublin
+Latest user message: Friday
+```
+
+`LLMSkillRouter` also tells its model to select skills for the latest message, and to
+use the earlier ones only when the latest is a short reply that cannot be understood on
+its own, such as an IP address, a name or a choice. Any other subclass of
+`BaseSkillRouter` does the same. Other custom routers get the block without that
+instruction. With a single message, the router gets just that message, with no block
+and no instruction.
+
+A skill for an old topic can still stay selected after the topic changes, until the
+earlier messages leave the window (with `None` they never do). A wider window also
+means fewer router cache hits, because `LLMSkillRouter` caches each decision on the
+exact text it routed. With server-managed conversation state (for example
+`previous_response_id` or `conversation_id`), earlier messages are not in the model
+input, so a wider window has no effect.
 
 ```python
 from agents import Agent, Runner
