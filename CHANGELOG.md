@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.9.0 (2026-12-09)
+
+### BREAKING CHANGE
+
+- with routing_context_turns above 1, the routing text
+passed to SkillRouter.select is now a block of lines, oldest message
+first and the latest labelled, instead of the messages joined by
+" | ". Custom routers that split the routing text on " | " need
+updating.
+
+### Feat
+
+- mark the latest message when routing on several
+
+### Fix
+
+- route on user messages sent as content parts
+
 ## v0.8.0 (2026-11-11)
 
 ### Feat
